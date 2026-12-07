@@ -91,6 +91,11 @@
   var toggle = document.getElementById('audio-toggle');
   var time = document.getElementById('audio-time');
   var volume = document.getElementById('audio-volume');
+  var seek = document.getElementById('audio-seek');
+  var buffered = document.getElementById('audio-buffered');
+  // While the seek bar is being dragged: the time under the pointer, which
+  // the bar and clock show until the drag ends and the audio jumps there.
+  var scrubTime = null;
 
   function fmt(seconds) {
     if (!isFinite(seconds)) return '0:00';
@@ -99,8 +104,31 @@
   }
 
   function sync() {
+    var duration = audio.duration;
+    var known = isFinite(duration) && duration > 0;
+    var shown = scrubTime === null ? audio.currentTime : scrubTime;
     toggle.textContent = audio.paused ? 'Play' : 'Pause';
-    time.textContent = fmt(audio.currentTime) + ' / ' + fmt(audio.duration);
+    time.textContent = fmt(shown) + ' / ' + fmt(duration);
+
+    seek.style.setProperty('--played', (known ? shown / duration * 100 : 0) + '%');
+    seek.setAttribute('aria-valuemax', known ? Math.floor(duration) : 0);
+    seek.setAttribute('aria-valuenow', Math.floor(shown));
+    seek.setAttribute('aria-valuetext', fmt(shown) + ' of ' + fmt(duration));
+
+    // One stretch per downloaded range of the file; skipping ahead leaves a gap.
+    var stretches = [];
+    for (var i = 0; known && i < audio.buffered.length; i++) {
+      var stretch = document.createElement('span');
+      stretch.style.left = audio.buffered.start(i) / duration * 100 + '%';
+      stretch.style.width = (audio.buffered.end(i) - audio.buffered.start(i)) / duration * 100 + '%';
+      stretches.push(stretch);
+    }
+    buffered.replaceChildren.apply(buffered, stretches);
+  }
+
+  function timeAt(evt) {
+    var rect = seek.getBoundingClientRect();
+    return Math.min(Math.max((evt.clientX - rect.left) / rect.width, 0), 1) * audio.duration;
   }
 
   document.getElementById('audio-open').addEventListener('click', function () {
@@ -122,9 +150,48 @@
     player.hidden = true;
     document.body.classList.remove('audio-open');
   });
-  ['play', 'pause', 'timeupdate', 'loadedmetadata', 'ended'].forEach(function (name) {
+  ['play', 'pause', 'timeupdate', 'loadedmetadata', 'durationchange', 'progress', 'ended'].forEach(function (name) {
     audio.addEventListener(name, sync);
   });
+
+  // Click or tap the seek bar to jump there, or drag along it.
+  seek.addEventListener('pointerdown', function (evt) {
+    if (!isFinite(audio.duration) || evt.button !== 0) return;
+    seek.setPointerCapture(evt.pointerId);
+    scrubTime = timeAt(evt);
+    sync();
+  });
+  seek.addEventListener('pointermove', function (evt) {
+    if (scrubTime === null) return;
+    scrubTime = timeAt(evt);
+    sync();
+  });
+  seek.addEventListener('pointerup', function () {
+    if (scrubTime === null) return;
+    audio.currentTime = scrubTime;
+    scrubTime = null;
+    sync();
+  });
+  seek.addEventListener('pointercancel', function () {
+    scrubTime = null;
+    sync();
+  });
+  // Arrow keys step 5 seconds; Home and End go to the start and the end.
+  seek.addEventListener('keydown', function (evt) {
+    var duration = audio.duration;
+    var now = audio.currentTime;
+    var target = { ArrowLeft: now - 5, ArrowDown: now - 5, ArrowRight: now + 5, ArrowUp: now + 5, Home: 0, End: duration }[evt.key];
+    if (target === undefined || !isFinite(duration)) return;
+    evt.preventDefault();
+    audio.currentTime = Math.min(Math.max(target, 0), duration);
+  });
+
+  // Keeps --audio-height (the page's bottom padding) matched to the player.
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () {
+      document.body.style.setProperty('--audio-height', player.offsetHeight + 'px');
+    }).observe(player);
+  }
 
   try {
     var saved = parseFloat(localStorage.getItem('oss-volume'));
