@@ -1,0 +1,19 @@
+// Cloudflare's settings for this site. Without this file Cloudflare makes up
+// its own each time it builds: serve the folder as static files. This is the
+// same, plus worker.js, which answers requests for the audiobook first so the
+// audio player can seek (see the comment at the top of worker.js).
+// "name" must stay the same as the Worker's name in the Cloudflare dashboard.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "shortstories",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS",
+    "run_worker_first": ["/audiobook/*"]
+  }
+}

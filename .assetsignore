@@ -1,0 +1,3 @@
+# Cloudflare settings and the audio Worker, not pages of the site.
+worker.js
+wrangler.jsonc
